@@ -14,7 +14,17 @@ The upload key `little-noor-upload.keystore` (alias `littlenoor`) is **not in th
 
 Its SHA-256 fingerprint is in `public/.well-known/assetlinks.json`, which lets the app open without a browser bar.
 
-## Build
+## Build on GitHub (Google Play)
+
+`.github/workflows/android-play.yml` builds a signed `app-release.aab` (artifact `little-noor-play-aab`) on every push to `main` that touches `android/`, and on demand (Actions → Android Play bundle → Run workflow). versionCode is the workflow run number. It needs these repository secrets:
+
+- `LITTLENOOR_UPLOAD_KEYSTORE_BASE64`: the keystore file, base64-encoded on one line
+- `LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD`: the keystore password
+- `LITTLENOOR_UPLOAD_KEY_PASSWORD`: only if the key password differs from the keystore password
+
+Without them the workflow still checks that the project builds (unsigned).
+
+## Build by hand
 
 Needs JDK 17+ and the Android SDK (platform 36, build-tools 35).
 

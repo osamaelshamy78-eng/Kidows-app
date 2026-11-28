@@ -56,8 +56,9 @@ android {
     defaultConfig {
         applicationId "com.mambz.littlenoor"
         minSdkVersion 21
-        targetSdkVersion 35
-        versionCode 1
+        targetSdkVersion 36
+        // CI passes VERSION_CODE (the workflow run number) so every Play upload is higher than the last.
+        versionCode((System.getenv("VERSION_CODE") ?: "1") as int)
         versionName "1.0.0"
 
         // The name for the application
@@ -150,9 +151,25 @@ android {
 
         
     }
+    // Play upload key (alias littlenoor). CI decodes it from repository secrets
+    // (see .github/workflows/android-play.yml); the keystore and passwords are never committed.
+    def uploadKeystore = System.getenv("LITTLENOOR_UPLOAD_KEYSTORE")
+    signingConfigs {
+        if (uploadKeystore) {
+            release {
+                storeFile file(uploadKeystore)
+                storePassword System.getenv("LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD")
+                keyAlias "littlenoor"
+                keyPassword System.getenv("LITTLENOOR_UPLOAD_KEY_PASSWORD") ?: System.getenv("LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true
+            if (uploadKeystore) {
+                signingConfig signingConfigs.release
+            }
         }
     }
     compileOptions {
