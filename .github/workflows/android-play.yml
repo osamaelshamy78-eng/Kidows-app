@@ -1,0 +1,97 @@
+name: Android Play bundle
+
+# Builds the نور الصغار TWA wrapper (android/) as an App Bundle for Google Play.
+# Signed with the upload key when the LITTLENOOR_UPLOAD_KEYSTORE_BASE64 and
+# LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD secrets exist (artifact little-noor-play-aab);
+# otherwise it only checks that the project builds.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-play.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-play.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write # publishes the signed bundle to the play-build branch
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+      # Also accepts the LITTLE_NOOR_KEYSTORE_* spelling.
+      HAS_UPLOAD_KEY: ${{ (secrets.LITTLENOOR_UPLOAD_KEYSTORE_BASE64 || secrets.LITTLE_NOOR_KEYSTORE_BASE64) != '' && (secrets.LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD || secrets.LITTLE_NOOR_KEYSTORE_PASSWORD) != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      # Says which secret names are set (yes/no only, never the values), to catch misnamed secrets.
+      - name: Which signing secrets are set
+        env:
+          A: ${{ secrets.LITTLENOOR_UPLOAD_KEYSTORE_BASE64 != '' }}
+          B: ${{ secrets.LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD != '' }}
+          C: ${{ secrets.LITTLENOOR_UPLOAD_KEY_PASSWORD != '' }}
+          D: ${{ secrets.LITTLE_NOOR_KEYSTORE_BASE64 != '' }}
+          E: ${{ secrets.LITTLE_NOOR_KEYSTORE_PASSWORD != '' }}
+        run: |
+          echo "LITTLENOOR_UPLOAD_KEYSTORE_BASE64 set: $A"
+          echo "LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD set: $B"
+          echo "LITTLENOOR_UPLOAD_KEY_PASSWORD set: $C"
+          echo "LITTLE_NOOR_KEYSTORE_BASE64 set: $D"
+          echo "LITTLE_NOOR_KEYSTORE_PASSWORD set: $E"
+          echo "Signing: $HAS_UPLOAD_KEY"
+
+      - name: Build the signed App Bundle
+        if: env.HAS_UPLOAD_KEY == 'true'
+        working-directory: android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.LITTLENOOR_UPLOAD_KEYSTORE_BASE64 || secrets.LITTLE_NOOR_KEYSTORE_BASE64 }}
+          LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD || secrets.LITTLE_NOOR_KEYSTORE_PASSWORD }}
+          LITTLENOOR_UPLOAD_KEY_PASSWORD: ${{ secrets.LITTLENOOR_UPLOAD_KEY_PASSWORD }}
+        run: |
+          export LITTLENOOR_UPLOAD_KEYSTORE="$RUNNER_TEMP/little-noor-upload.keystore"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$LITTLENOOR_UPLOAD_KEYSTORE"
+          chmod +x gradlew
+          ./gradlew bundleRelease --no-daemon
+          rm -f "$LITTLENOOR_UPLOAD_KEYSTORE"
+          echo "Built versionCode $VERSION_CODE (signed)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the project builds (unsigned, no upload key secrets)
+        if: env.HAS_UPLOAD_KEY != 'true'
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease --no-daemon
+
+      - name: Publish the signed bundle to the play-build branch
+        if: env.HAS_UPLOAD_KEY == 'true' && github.event_name != 'pull_request'
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" && cp android/app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/out/little-noor-play.aab"
+          cd "$RUNNER_TEMP/out"
+          printf 'Play bundle, versionCode %s, from %s\n' "$VERSION_CODE" "${GITHUB_SHA::7}" > README.txt
+          git init -q -b play-build
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add little-noor-play.aab README.txt
+          git commit -qm "Play bundle versionCode $VERSION_CODE from ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" play-build
+
+      # Artifacts count against the account's Actions storage, which is often full: best effort only.
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_UPLOAD_KEY == 'true' && github.event_name != 'pull_request'
+        continue-on-error: true
+        with:
+          name: little-noor-play-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 7
