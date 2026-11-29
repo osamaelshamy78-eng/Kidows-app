@@ -63,7 +63,7 @@ jobs:
           export LITTLENOOR_UPLOAD_KEYSTORE="$RUNNER_TEMP/little-noor-upload.keystore"
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$LITTLENOOR_UPLOAD_KEYSTORE"
           chmod +x gradlew
-          ./gradlew bundleRelease --no-daemon
+          ./gradlew bundleRelease assembleRelease --no-daemon
           rm -f "$LITTLENOOR_UPLOAD_KEYSTORE"
           echo "Built versionCode $VERSION_CODE (signed)" >> "$GITHUB_STEP_SUMMARY"
 
@@ -73,6 +73,26 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew bundleRelease --no-daemon
+
+      # Installable APK for https://mambz.com/download/kidows (R2 bucket mambz-app-downloads, served by the
+      # mambz.com Worker). Signed with the same upload key as the bundle. Needs the repository secret
+      # CLOUDFLARE_API_TOKEN with "Workers R2 Storage: Edit"; without it the APK is simply not published.
+      - name: Publish the APK to mambz.com/download/kidows
+        if: env.HAS_UPLOAD_KEY == 'true' && github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f57ba80247fdc4da5ecfd437a37f844f
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice::No CLOUDFLARE_API_TOKEN secret: the APK was built but not published."
+            exit 0
+          fi
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          ls -l "$apk"
+          npx --yes wrangler@4.167.0 r2 object put mambz-app-downloads/android/little-noor.apk --file "$apk" \
+            --content-type application/vnd.android.package-archive --remote
+          echo "Published: https://mambz.com/download/kidows" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish the signed bundle to the play-build branch
         if: env.HAS_UPLOAD_KEY == 'true' && github.event_name != 'pull_request'
