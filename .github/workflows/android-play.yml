@@ -25,7 +25,8 @@ jobs:
     timeout-minutes: 30
     env:
       VERSION_CODE: ${{ github.run_number }}
-      HAS_UPLOAD_KEY: ${{ secrets.LITTLENOOR_UPLOAD_KEYSTORE_BASE64 != '' && secrets.LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD != '' }}
+      # Also accepts the LITTLE_NOOR_KEYSTORE_* spelling.
+      HAS_UPLOAD_KEY: ${{ (secrets.LITTLENOOR_UPLOAD_KEYSTORE_BASE64 || secrets.LITTLE_NOOR_KEYSTORE_BASE64) != '' && (secrets.LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD || secrets.LITTLE_NOOR_KEYSTORE_PASSWORD) != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -35,12 +36,28 @@ jobs:
           java-version: 17
           cache: gradle
 
+      # Says which secret names are set (yes/no only, never the values), to catch misnamed secrets.
+      - name: Which signing secrets are set
+        env:
+          A: ${{ secrets.LITTLENOOR_UPLOAD_KEYSTORE_BASE64 != '' }}
+          B: ${{ secrets.LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD != '' }}
+          C: ${{ secrets.LITTLENOOR_UPLOAD_KEY_PASSWORD != '' }}
+          D: ${{ secrets.LITTLE_NOOR_KEYSTORE_BASE64 != '' }}
+          E: ${{ secrets.LITTLE_NOOR_KEYSTORE_PASSWORD != '' }}
+        run: |
+          echo "LITTLENOOR_UPLOAD_KEYSTORE_BASE64 set: $A"
+          echo "LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD set: $B"
+          echo "LITTLENOOR_UPLOAD_KEY_PASSWORD set: $C"
+          echo "LITTLE_NOOR_KEYSTORE_BASE64 set: $D"
+          echo "LITTLE_NOOR_KEYSTORE_PASSWORD set: $E"
+          echo "Signing: $HAS_UPLOAD_KEY"
+
       - name: Build the signed App Bundle
         if: env.HAS_UPLOAD_KEY == 'true'
         working-directory: android
         env:
-          KEYSTORE_BASE64: ${{ secrets.LITTLENOOR_UPLOAD_KEYSTORE_BASE64 }}
-          LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.LITTLENOOR_UPLOAD_KEYSTORE_BASE64 || secrets.LITTLE_NOOR_KEYSTORE_BASE64 }}
+          LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD || secrets.LITTLE_NOOR_KEYSTORE_PASSWORD }}
           LITTLENOOR_UPLOAD_KEY_PASSWORD: ${{ secrets.LITTLENOOR_UPLOAD_KEY_PASSWORD }}
         run: |
           export LITTLENOOR_UPLOAD_KEYSTORE="$RUNNER_TEMP/little-noor-upload.keystore"
