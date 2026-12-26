@@ -16,7 +16,7 @@ Its SHA-256 fingerprint is in `public/.well-known/assetlinks.json`, which lets t
 
 ## Build on GitHub (Google Play)
 
-`.github/workflows/android-play.yml` builds a signed `app-release.aab` (artifact `little-noor-play-aab`) on every push to `main` that touches `android/`, and on demand (Actions → Android Play bundle → Run workflow). versionCode is the workflow run number. It needs these repository secrets:
+`.github/workflows/android-play.yml` builds a signed `app-release.aab` (artifact `little-noor-play-aab`) on pushes to `main` and pull requests that touch `android/`, and on demand (Actions → Android Play bundle → Run workflow). A manual run takes `version_code` (default 10); other runs use the workflow run number. Nothing is published unless a manual run has `publish` ticked, which sends the APK to mambz.com and the bundle to the `play-build` branch. It needs these repository secrets:
 
 - `LITTLENOOR_UPLOAD_KEYSTORE_BASE64`: the keystore file, base64-encoded on one line
 - `LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD`: the keystore password
