@@ -15,6 +15,15 @@ on:
       - 'android/**'
       - '.github/workflows/android-play.yml'
   workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Android versionCode (must be higher than the last Play upload)'
+        type: string
+        default: '10'
+      publish:
+        description: 'Publish the APK to mambz.com and the bundle to the play-build branch'
+        type: boolean
+        default: false
 
 permissions:
   contents: write # publishes the signed bundle to the play-build branch
@@ -24,7 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      VERSION_CODE: ${{ github.run_number }}
+      # Manual runs take the version_code input; push and pull request runs use the run number.
+      VERSION_CODE: ${{ inputs.version_code || github.run_number }}
       # Also accepts the LITTLE_NOOR_KEYSTORE_* spelling.
       HAS_UPLOAD_KEY: ${{ (secrets.LITTLENOOR_UPLOAD_KEYSTORE_BASE64 || secrets.LITTLE_NOOR_KEYSTORE_BASE64) != '' && (secrets.LITTLENOOR_UPLOAD_KEYSTORE_PASSWORD || secrets.LITTLE_NOOR_KEYSTORE_PASSWORD) != '' }}
     steps:
@@ -74,11 +84,39 @@ jobs:
           chmod +x gradlew
           ./gradlew bundleRelease --no-daemon
 
+      # Reports what was built. Prints only public information: never secrets or keystore contents.
+      - name: Verify and summarize the bundle
+        run: |
+          set -euo pipefail
+          aab=android/app/build/outputs/bundle/release/app-release.aab
+          test -f "$aab"
+          verify=$(jarsigner -verify "$aab" 2>&1 || true)
+          if grep -q 'jar verified' <<<"$verify"; then signed=yes; else signed=no; fi
+          sigfiles=$(unzip -Z1 "$aab" | grep -E '^META-INF/[^/]+\.(RSA|DSA|EC)$' | paste -sd' ' - || true)
+          min_sdk=$(awk '$1 == "minSdkVersion" { print $2 }' android/app/build.gradle)
+          {
+            echo "### Android App Bundle"
+            echo "- Path: \`$aab\`"
+            echo "- Size: $(stat -c %s "$aab") bytes"
+            echo "- SHA-256: \`$(sha256sum "$aab" | cut -d' ' -f1)\`"
+            echo "- Signed (jarsigner -verify): $signed"
+            echo "- Signature files: ${sigfiles:-none}"
+            if [ "$signed" = yes ]; then
+              echo "- Signing certificate $(keytool -printcert -jarfile "$aab" | grep -m1 'SHA256:' | xargs)"
+            fi
+            echo "- versionCode: $VERSION_CODE"
+            echo "- minSdkVersion (android/app/build.gradle): $min_sdk"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$HAS_UPLOAD_KEY" = true ] && [ "$signed" != yes ]; then
+            echo "::error::The upload key is configured but the bundle is not signed."
+            exit 1
+          fi
+
       # Installable APK for https://mambz.com/download/kidows (R2 bucket mambz-app-downloads, served by the
       # mambz.com Worker). Signed with the same upload key as the bundle. Needs the repository secret
       # MAMBZ_R2_UPLOAD_TOKEN (a Cloudflare token with "Workers R2 Storage: Edit"); without it the APK is simply not published.
       - name: Publish the APK to mambz.com/download/kidows
-        if: env.HAS_UPLOAD_KEY == 'true' && github.event_name != 'pull_request'
+        if: env.HAS_UPLOAD_KEY == 'true' && github.event_name == 'workflow_dispatch' && inputs.publish == true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.MAMBZ_R2_UPLOAD_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: f57ba80247fdc4da5ecfd437a37f844f
@@ -95,7 +133,7 @@ jobs:
           echo "Published: https://mambz.com/download/kidows" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish the signed bundle to the play-build branch
-        if: env.HAS_UPLOAD_KEY == 'true' && github.event_name != 'pull_request'
+        if: env.HAS_UPLOAD_KEY == 'true' && github.event_name == 'workflow_dispatch' && inputs.publish == true
         run: |
           mkdir -p "$RUNNER_TEMP/out" && cp android/app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/out/little-noor-play.aab"
           cd "$RUNNER_TEMP/out"
@@ -107,10 +145,11 @@ jobs:
           git commit -qm "Play bundle versionCode $VERSION_CODE from ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" play-build
 
-      # Artifacts count against the account's Actions storage, which is often full: best effort only.
+      # Artifacts count against the account's Actions storage, which is often full: best effort on
+      # push and pull request runs. A manual run exists to get the bundle, so there a failed upload fails it.
       - uses: actions/upload-artifact@v4
-        if: env.HAS_UPLOAD_KEY == 'true' && github.event_name != 'pull_request'
-        continue-on-error: true
+        if: env.HAS_UPLOAD_KEY == 'true'
+        continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
         with:
           name: little-noor-play-aab
           path: android/app/build/outputs/bundle/release/app-release.aab
